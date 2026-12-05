@@ -1,3 +1,2 @@
-pyTelegramBotAPI
-curl_cffi
-requests
+patchright
+playwright-captcha
