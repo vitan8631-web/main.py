@@ -22,6 +22,8 @@ CUSTOMER = {
     "city": "California",
     "zip": "90011",
     "phone": "(201) 364-4558",
+    "state": "CA",
+    "country": "USA",
 }
 
 async def send_error_to_admin(bot, error_text, screenshot_path=None):
@@ -68,99 +70,91 @@ async def process_payment(bot, chat_id):
             await bot.send_message(chat_id, "⏳ Waiting for page to settle...")
             await page.wait_for_timeout(5000)
 
-            # 2. ملء الفورم الأول (قبل أي حاجة)
+            # 2. ملء الفورم (باستخدام الـ name attributes الصح)
             await bot.send_message(chat_id, "📝 Filling form...")
             
             # الاسم الأول
-            try:
-                await page.locator('input[name="firstname"]').first.fill(CUSTOMER["first_name"], timeout=5000)
-                await bot.send_message(chat_id, "✅ First name filled")
-            except Exception as e:
-                await bot.send_message(chat_id, f"⚠️ First name: {e}")
+            await page.locator('input[name="firstname"]').first.fill(CUSTOMER["first_name"], timeout=5000)
+            await bot.send_message(chat_id, "✅ First name filled")
             
             # الاسم الأخير
-            try:
-                await page.locator('input[name="lastname"]').first.fill(CUSTOMER["last_name"], timeout=5000)
-                await bot.send_message(chat_id, "✅ Last name filled")
-            except Exception as e:
-                await bot.send_message(chat_id, f"⚠️ Last name: {e}")
+            await page.locator('input[name="lastname"]').first.fill(CUSTOMER["last_name"], timeout=5000)
+            await bot.send_message(chat_id, "✅ Last name filled")
             
             # الإيميل
-            try:
-                await page.locator('input[name="email"]').first.fill(CUSTOMER["email"], timeout=5000)
-                await bot.send_message(chat_id, "✅ Email filled")
-            except Exception as e:
-                await bot.send_message(chat_id, f"⚠️ Email: {e}")
-            
-            # العنوان
-            try:
-                await page.locator('input[name="add1"]').first.fill(CUSTOMER["address"], timeout=5000)
-                await bot.send_message(chat_id, "✅ Address filled")
-            except Exception as e:
-                await bot.send_message(chat_id, f"⚠️ Address: {e}")
-            
-            # المدينة
-            try:
-                await page.locator('input[name="city"]').first.fill(CUSTOMER["city"], timeout=5000)
-                await bot.send_message(chat_id, "✅ City filled")
-            except Exception as e:
-                await bot.send_message(chat_id, f"⚠️ City: {e}")
-            
-            # الرمز البريدي
-            try:
-                await page.locator('input[name="zip"]').first.fill(CUSTOMER["zip"], timeout=5000)
-                await bot.send_message(chat_id, "✅ Zip filled")
-            except Exception as e:
-                await bot.send_message(chat_id, f"⚠️ Zip: {e}")
+            await page.locator('input[name="email"]').first.fill(CUSTOMER["email"], timeout=5000)
+            await bot.send_message(chat_id, "✅ Email filled")
             
             # التليفون
-            try:
-                await page.locator('input[name="phone"]').first.fill(CUSTOMER["phone"], timeout=5000)
-                await bot.send_message(chat_id, "✅ Phone filled")
-            except Exception as e:
-                await bot.send_message(chat_id, f"⚠️ Phone: {e}")
+            await page.locator('input[name="phone"]').first.fill(CUSTOMER["phone"], timeout=5000)
+            await bot.send_message(chat_id, "✅ Phone filled")
             
-            # الدولة
+            # العنوان 1
+            await page.locator('input[name="add1"]').first.fill(CUSTOMER["address"], timeout=5000)
+            await bot.send_message(chat_id, "✅ Address filled")
+            
+            # المدينة
+            await page.locator('input[name="city"]').first.fill(CUSTOMER["city"], timeout=5000)
+            await bot.send_message(chat_id, "✅ City filled")
+            
+            # الرمز البريدي
+            await page.locator('input[name="zip"]').first.fill(CUSTOMER["zip"], timeout=5000)
+            await bot.send_message(chat_id, "✅ Zip filled")
+            
+            # الدولة (select)
             try:
-                await page.locator('select[name="country"]').first.select_option("USA", timeout=5000)
+                await page.locator('select[name="country"]').first.select_option(label="United States", timeout=5000)
                 await bot.send_message(chat_id, "✅ Country selected")
             except:
-                pass
+                try:
+                    await page.locator('select[name="country"]').first.select_option("USA", timeout=5000)
+                    await bot.send_message(chat_id, "✅ Country selected")
+                except:
+                    pass
             
-            # الولاية
+            # الولاية (select)
             try:
                 await page.locator('select[name="state"]').first.select_option("CA", timeout=5000)
                 await bot.send_message(chat_id, "✅ State selected")
             except:
-                pass
+                try:
+                    await page.locator('select[name="statelist"]').first.select_option("CA", timeout=5000)
+                except:
+                    pass
 
             await bot.send_message(chat_id, "✅ Form filled completely")
 
-            # 3. اختيار "Credit Card" بعد ملء الفورم
+            # 3. اختيار "Credit Card" (بعد ملء الفورم)
             await bot.send_message(chat_id, "💳 Selecting Credit Card...")
-            credit_card_selected = False
             
-            credit_card_selectors = [
-                'text="Credit Card"',
-                'label:has-text("Credit Card")',
-                'input[value*="card" i]',
-                'div:has-text("Credit Card")',
-            ]
-            
-            for selector in credit_card_selectors:
+            # دور على عنصر "Credit Card" في قسم Payment
+            try:
+                # ممكن يكون input[type="radio"] أو زرار أو div
+                credit_card_option = page.locator('input[type="radio"][value*="card" i]').first
+                if await credit_card_option.count() > 0:
+                    await credit_card_option.click(timeout=5000)
+                    await bot.send_message(chat_id, "✅ Credit Card radio clicked")
+                else:
+                    # جرب أي عنصر فيه كلمة Credit Card
+                    await page.locator('text="Credit Card"').first.click(timeout=5000)
+                    await bot.send_message(chat_id, "✅ Credit Card text clicked")
+            except Exception as e:
+                await bot.send_message(chat_id, f"⚠️ Credit Card click failed: {e}, trying JS...")
                 try:
-                    element = page.locator(selector).first
-                    if await element.count() > 0:
-                        await element.click(timeout=5000)
-                        credit_card_selected = True
-                        await bot.send_message(chat_id, f"✅ Credit Card selected via: {selector}")
-                        break
+                    await page.evaluate("""
+                        const radios = document.querySelectorAll('input[type="radio"]');
+                        for (let r of radios) {
+                            if (r.value.toLowerCase().includes('card') || (r.parentElement && r.parentElement.textContent.toLowerCase().includes('credit card'))) {
+                                r.click();
+                                r.checked = true;
+                                r.dispatchEvent(new Event('change', { bubbles: true }));
+                            }
+                        }
+                    """)
+                    await bot.send_message(chat_id, "✅ Credit Card clicked via JS")
                 except:
-                    continue
-            
-            if not credit_card_selected:
-                await bot.send_message(chat_id, "⚠️ Could not select Credit Card, continuing...")
-            
+                    pass
+
             # 4. استنى شوية عشان PayFields يتحمل
             await bot.send_message(chat_id, "⏳ Waiting for PayFields to load...")
             await page.wait_for_timeout(5000)
@@ -219,7 +213,7 @@ async def process_payment(bot, chat_id):
 
             # 7. الضغط على Submit
             await bot.send_message(chat_id, "🚀 Clicking Submit...")
-            submit_btn = page.locator('button:has-text("Submit"), input[type="submit"], button[type="submit"]').first
+            submit_btn = page.locator('button:has-text("Submit"), input[type="submit"], button[type="submit"], #submit').first
             if await submit_btn.count() > 0:
                 await submit_btn.click()
                 await bot.send_message(chat_id, "✅ Submit clicked")
