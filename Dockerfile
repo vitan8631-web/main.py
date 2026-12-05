@@ -1,6 +1,5 @@
 FROM python:3.12-slim
 
-# تثبيت المكتبات اللي Chromium محتاجها (زي libatomic1)
 RUN apt-get update && apt-get install -y --no-install-recommends \
     libatomic1 \
     libnss3 \
@@ -25,7 +24,8 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-# تثبيت Chromium الخاص بـ Patchright
+# تثبيت المتصفح للاتنين
+RUN python -m playwright install chromium
 RUN python -m patchright install chromium
 
 COPY . .
