@@ -14,6 +14,12 @@ CARD_NUMBER = "5104040287872188"
 CARD_EXPIRY = "12/27"
 CARD_CVV = "951"
 
+# بيانات الـ Proxy
+PROXY_HOST = "za-joh.pvdata.host"
+PROXY_PORT = "8080"
+PROXY_USER = "g2rTXpNfPdcw2fzGtWKp62yH"
+PROXY_PASS = "nizar1elad2"
+
 CUSTOMER = {
     "first_name": "Wafa",
     "last_name": "Bro",
@@ -45,7 +51,15 @@ async def process_payment(bot, chat_id):
         browser = None
         page = None
         try:
-            browser = await p.chromium.launch(headless=True)
+            # تشغيل المتصفح مع الـ Proxy
+            browser = await p.chromium.launch(
+                headless=True,
+                proxy={
+                    "server": f"http://{PROXY_HOST}:{PROXY_PORT}",
+                    "username": PROXY_USER,
+                    "password": PROXY_PASS,
+                }
+            )
             context = await browser.new_context(
                 user_agent="Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139.0.0.0 Mobile Safari/537.36",
                 viewport={"width": 412, "height": 915},
@@ -54,7 +68,7 @@ async def process_payment(bot, chat_id):
             page = await context.new_page()
 
             # 1. فتح الصفحة وحل Cloudflare
-            await bot.send_message(chat_id, "🌐 Opening donation page...")
+            await bot.send_message(chat_id, "🌐 Opening donation page (via proxy)...")
             async with ClickSolver(framework=FrameworkType.PATCHRIGHT, page=page) as solver:
                 await page.goto(DONATE_URL, wait_until="domcontentloaded", timeout=60000)
                 await bot.send_message(chat_id, "🛡️ Solving Cloudflare...")
@@ -70,84 +84,45 @@ async def process_payment(bot, chat_id):
             await bot.send_message(chat_id, "⏳ Waiting for page to settle...")
             await page.wait_for_timeout(5000)
 
-            # 2. ملء الفورم (باستخدام الـ name attributes الصح)
+            # 2. ملء الفورم الأول (قبل أي حاجة)
             await bot.send_message(chat_id, "📝 Filling form...")
             
-            # الاسم الأول
             await page.locator('input[name="firstname"]').first.fill(CUSTOMER["first_name"], timeout=5000)
-            await bot.send_message(chat_id, "✅ First name filled")
-            
-            # الاسم الأخير
             await page.locator('input[name="lastname"]').first.fill(CUSTOMER["last_name"], timeout=5000)
-            await bot.send_message(chat_id, "✅ Last name filled")
-            
-            # الإيميل
             await page.locator('input[name="email"]').first.fill(CUSTOMER["email"], timeout=5000)
-            await bot.send_message(chat_id, "✅ Email filled")
-            
-            # التليفون
             await page.locator('input[name="phone"]').first.fill(CUSTOMER["phone"], timeout=5000)
-            await bot.send_message(chat_id, "✅ Phone filled")
-            
-            # العنوان 1
             await page.locator('input[name="add1"]').first.fill(CUSTOMER["address"], timeout=5000)
-            await bot.send_message(chat_id, "✅ Address filled")
-            
-            # المدينة
             await page.locator('input[name="city"]').first.fill(CUSTOMER["city"], timeout=5000)
-            await bot.send_message(chat_id, "✅ City filled")
-            
-            # الرمز البريدي
             await page.locator('input[name="zip"]').first.fill(CUSTOMER["zip"], timeout=5000)
-            await bot.send_message(chat_id, "✅ Zip filled")
             
-            # الدولة (select)
             try:
                 await page.locator('select[name="country"]').first.select_option(label="United States", timeout=5000)
-                await bot.send_message(chat_id, "✅ Country selected")
             except:
-                try:
-                    await page.locator('select[name="country"]').first.select_option("USA", timeout=5000)
-                    await bot.send_message(chat_id, "✅ Country selected")
-                except:
-                    pass
+                pass
             
-            # الولاية (select)
             try:
                 await page.locator('select[name="state"]').first.select_option("CA", timeout=5000)
-                await bot.send_message(chat_id, "✅ State selected")
             except:
-                try:
-                    await page.locator('select[name="statelist"]').first.select_option("CA", timeout=5000)
-                except:
-                    pass
+                pass
 
             await bot.send_message(chat_id, "✅ Form filled completely")
 
-            # 3. اختيار "Credit Card" (بعد ملء الفورم)
+            # 3. اختيار "Credit Card" بعد ملء الفورم
             await bot.send_message(chat_id, "💳 Selecting Credit Card...")
             
-            # دور على عنصر "Credit Card" في قسم Payment
+            # جرب تدوس على الـ div بتاع Credit Card
             try:
-                # ممكن يكون input[type="radio"] أو زرار أو div
-                credit_card_option = page.locator('input[type="radio"][value*="card" i]').first
-                if await credit_card_option.count() > 0:
-                    await credit_card_option.click(timeout=5000)
-                    await bot.send_message(chat_id, "✅ Credit Card radio clicked")
-                else:
-                    # جرب أي عنصر فيه كلمة Credit Card
-                    await page.locator('text="Credit Card"').first.click(timeout=5000)
-                    await bot.send_message(chat_id, "✅ Credit Card text clicked")
+                await page.locator('div.payment-method-button-label:has-text("Credit Card")').first.click(timeout=5000)
+                await bot.send_message(chat_id, "✅ Credit Card clicked")
             except Exception as e:
                 await bot.send_message(chat_id, f"⚠️ Credit Card click failed: {e}, trying JS...")
                 try:
                     await page.evaluate("""
-                        const radios = document.querySelectorAll('input[type="radio"]');
-                        for (let r of radios) {
-                            if (r.value.toLowerCase().includes('card') || (r.parentElement && r.parentElement.textContent.toLowerCase().includes('credit card'))) {
-                                r.click();
-                                r.checked = true;
-                                r.dispatchEvent(new Event('change', { bubbles: true }));
+                        const divs = document.querySelectorAll('div.payment-method-button-label');
+                        for (let d of divs) {
+                            if (d.textContent.includes('Credit Card')) {
+                                d.click();
+                                d.dispatchEvent(new MouseEvent('click', { bubbles: true }));
                             }
                         }
                     """)
@@ -181,34 +156,28 @@ async def process_payment(bot, chat_id):
             await bot.send_message(chat_id, "💳 Filling card...")
             
             try:
-                # رقم الكارت
                 card_number_input = payfields_frame.locator('#number').first
                 await card_number_input.wait_for(state='visible', timeout=10000)
                 await card_number_input.click()
                 await page.keyboard.type(CARD_NUMBER, delay=50)
                 await page.wait_for_timeout(500)
-                await bot.send_message(chat_id, "✅ Card number filled")
                 
-                # تاريخ الانتهاء
                 expiry_input = payfields_frame.locator('#expiration').first
                 await expiry_input.click()
                 await page.keyboard.type(CARD_EXPIRY.replace("/", ""), delay=50)
                 await page.wait_for_timeout(500)
-                await bot.send_message(chat_id, "✅ Expiry filled")
                 
-                # CVV
                 cvv_input = payfields_frame.locator('#cvv').first
                 await cvv_input.click()
                 await page.keyboard.type(CARD_CVV, delay=50)
                 await page.wait_for_timeout(500)
-                await bot.send_message(chat_id, "✅ CVV filled")
                 
+                await bot.send_message(chat_id, "✅ Card filled successfully")
             except Exception as e:
                 await bot.send_message(chat_id, f"❌ Error filling card: {e}")
                 await page.screenshot(path="card_error.png", full_page=True)
                 raise
 
-            await bot.send_message(chat_id, "✅ Card filled successfully")
             await page.wait_for_timeout(2000)
 
             # 7. الضغط على Submit
@@ -290,7 +259,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 async def gd_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(
-        "🚀 Starting GiveDirect test...\n⏱️ This will take about 60 seconds.",
+        "🚀 Starting GiveDirect test with proxy...\n⏱️ This will take about 60 seconds.",
         parse_mode='HTML'
     )
     await process_payment(context.bot, update.effective_chat.id)
@@ -304,7 +273,7 @@ def main():
     app.add_handler(CommandHandler("start", start))
     app.add_handler(CommandHandler("gd", gd_command))
     app.add_error_handler(error_handler)
-    print("🚀 Bot is running...")
+    print("🚀 Bot is running with proxy...")
     app.run_polling(drop_pending_updates=True)
 
 if __name__ == "__main__":
