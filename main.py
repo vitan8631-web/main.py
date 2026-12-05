@@ -14,11 +14,11 @@ CARD_NUMBER = "5104040287872188"
 CARD_EXPIRY = "12/27"
 CARD_CVV = "951"
 
-# بيانات الـ Proxy
-PROXY_HOST = "za-joh.pvdata.host"
-PROXY_PORT = "8080"
-PROXY_USER = "g2rTXpNfPdcw2fzGtWKp62yH"
-PROXY_PASS = "nizar1elad2"
+# الـ Proxy الأمريكي السكني (Windstream)
+PROXY_HOST = "175.29.135.7"
+PROXY_PORT = "5433"
+PROXY_USER = "5K05CT880J2D"
+PROXY_PASS = "VE1MSDRGFDZB"
 
 CUSTOMER = {
     "first_name": "Wafa",
@@ -51,93 +51,115 @@ async def process_payment(bot, chat_id):
         browser = None
         page = None
         try:
-            # تشغيل المتصفح مع الـ Proxy
+            await bot.send_message(chat_id, f"🌐 Starting browser with proxy {PROXY_HOST}:{PROXY_PORT}...")
+            
             browser = await p.chromium.launch(
                 headless=True,
                 proxy={
                     "server": f"http://{PROXY_HOST}:{PROXY_PORT}",
                     "username": PROXY_USER,
                     "password": PROXY_PASS,
-                }
+                },
+                args=[
+                    "--disable-blink-features=AutomationControlled",
+                    "--no-sandbox",
+                    "--disable-dev-shm-usage",
+                ]
             )
+            
             context = await browser.new_context(
                 user_agent="Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139.0.0.0 Mobile Safari/537.36",
                 viewport={"width": 412, "height": 915},
                 locale="en-US",
+                ignore_https_errors=True,
             )
             page = await context.new_page()
 
             # 1. فتح الصفحة وحل Cloudflare
             await bot.send_message(chat_id, "🌐 Opening donation page (via proxy)...")
-            async with ClickSolver(framework=FrameworkType.PATCHRIGHT, page=page) as solver:
-                await page.goto(DONATE_URL, wait_until="domcontentloaded", timeout=60000)
-                await bot.send_message(chat_id, "🛡️ Solving Cloudflare...")
+            
+            try:
+                async with ClickSolver(framework=FrameworkType.PATCHRIGHT, page=page) as solver:
+                    await page.goto(DONATE_URL, wait_until="domcontentloaded", timeout=120000)
+                    await bot.send_message(chat_id, "🛡️ Solving Cloudflare...")
+                    try:
+                        await solver.solve_captcha(
+                            captcha_container=page,
+                            captcha_type=CaptchaType.CLOUDFLARE_TURNSTILE
+                        )
+                        await bot.send_message(chat_id, "✅ Cloudflare solved!")
+                    except Exception as e:
+                        await bot.send_message(chat_id, f"⚠️ Cloudflare failed: {e}")
+            except Exception as e:
+                await bot.send_message(chat_id, f"❌ Failed to open page: {e}")
                 try:
-                    await solver.solve_captcha(
-                        captcha_container=page,
-                        captcha_type=CaptchaType.CLOUDFLARE_TURNSTILE
-                    )
-                    await bot.send_message(chat_id, "✅ Cloudflare solved!")
-                except Exception as e:
-                    await bot.send_message(chat_id, f"⚠️ Cloudflare failed: {e}")
+                    await page.screenshot(path="goto_error.png", full_page=True)
+                except:
+                    pass
+                raise
 
             await bot.send_message(chat_id, "⏳ Waiting for page to settle...")
             await page.wait_for_timeout(5000)
 
-            # 2. ملء الفورم الأول (قبل أي حاجة)
+            # 2. ملء الفورم
             await bot.send_message(chat_id, "📝 Filling form...")
             
-            await page.locator('input[name="firstname"]').first.fill(CUSTOMER["first_name"], timeout=5000)
-            await page.locator('input[name="lastname"]').first.fill(CUSTOMER["last_name"], timeout=5000)
-            await page.locator('input[name="email"]').first.fill(CUSTOMER["email"], timeout=5000)
-            await page.locator('input[name="phone"]').first.fill(CUSTOMER["phone"], timeout=5000)
-            await page.locator('input[name="add1"]').first.fill(CUSTOMER["address"], timeout=5000)
-            await page.locator('input[name="city"]').first.fill(CUSTOMER["city"], timeout=5000)
-            await page.locator('input[name="zip"]').first.fill(CUSTOMER["zip"], timeout=5000)
-            
             try:
-                await page.locator('select[name="country"]').first.select_option(label="United States", timeout=5000)
-            except:
-                pass
-            
-            try:
-                await page.locator('select[name="state"]').first.select_option("CA", timeout=5000)
-            except:
-                pass
-
-            await bot.send_message(chat_id, "✅ Form filled completely")
-
-            # 3. اختيار "Credit Card" بعد ملء الفورم
-            await bot.send_message(chat_id, "💳 Selecting Credit Card...")
-            
-            # جرب تدوس على الـ div بتاع Credit Card
-            try:
-                await page.locator('div.payment-method-button-label:has-text("Credit Card")').first.click(timeout=5000)
-                await bot.send_message(chat_id, "✅ Credit Card clicked")
-            except Exception as e:
-                await bot.send_message(chat_id, f"⚠️ Credit Card click failed: {e}, trying JS...")
+                await page.locator('input[name="firstname"]').first.fill(CUSTOMER["first_name"], timeout=10000)
+                await page.locator('input[name="lastname"]').first.fill(CUSTOMER["last_name"], timeout=10000)
+                await page.locator('input[name="email"]').first.fill(CUSTOMER["email"], timeout=10000)
+                await page.locator('input[name="phone"]').first.fill(CUSTOMER["phone"], timeout=10000)
+                await page.locator('input[name="add1"]').first.fill(CUSTOMER["address"], timeout=10000)
+                await page.locator('input[name="city"]').first.fill(CUSTOMER["city"], timeout=10000)
+                await page.locator('input[name="zip"]').first.fill(CUSTOMER["zip"], timeout=10000)
+                
                 try:
-                    await page.evaluate("""
-                        const divs = document.querySelectorAll('div.payment-method-button-label');
-                        for (let d of divs) {
-                            if (d.textContent.includes('Credit Card')) {
-                                d.click();
-                                d.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-                            }
-                        }
-                    """)
-                    await bot.send_message(chat_id, "✅ Credit Card clicked via JS")
+                    await page.locator('select[name="country"]').first.select_option(label="United States", timeout=10000)
+                except:
+                    pass
+                
+                try:
+                    await page.locator('select[name="state"]').first.select_option("CA", timeout=10000)
                 except:
                     pass
 
-            # 4. استنى شوية عشان PayFields يتحمل
-            await bot.send_message(chat_id, "⏳ Waiting for PayFields to load...")
-            await page.wait_for_timeout(5000)
+                await bot.send_message(chat_id, "✅ Form filled completely")
+            except Exception as e:
+                await bot.send_message(chat_id, f"⚠️ Form fill error: {e}")
+                raise
 
-            # 5. دور على الـ iframe بتاع PayFields
+            # 3. اختيار "Credit Card"
+            await bot.send_message(chat_id, "💳 Selecting Credit Card...")
+            try:
+                credit_card_div = page.locator('div.payment-method-button-label:has-text("Credit Card")').first
+                if await credit_card_div.count() > 0:
+                    await credit_card_div.click(timeout=10000)
+                    await bot.send_message(chat_id, "✅ Credit Card clicked")
+                else:
+                    await page.locator('text="Credit Card"').first.click(timeout=10000)
+                    await bot.send_message(chat_id, "✅ Credit Card text clicked")
+            except Exception as e:
+                await bot.send_message(chat_id, f"⚠️ Credit Card click failed: {e}, trying JS...")
+                await page.evaluate("""
+                    const divs = document.querySelectorAll('div.payment-method-button-label, label, div');
+                    for (let d of divs) {
+                        if (d.textContent.trim() === 'Credit Card') {
+                            d.click();
+                            d.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+                            break;
+                        }
+                    }
+                """)
+                await bot.send_message(chat_id, "✅ Credit Card clicked via JS")
+
+            # 4. استنى شوية
+            await bot.send_message(chat_id, "⏳ Waiting for PayFields to load...")
+            await page.wait_for_timeout(8000)
+
+            # 5. دور على الـ iframe
             await bot.send_message(chat_id, "🔍 Looking for PayFields iframe...")
             payfields_frame = None
-            for i in range(30):
+            for i in range(60):
                 for frame in page.frames:
                     if "payrix" in frame.url.lower() or "payfields" in frame.url.lower():
                         payfields_frame = frame
@@ -150,14 +172,14 @@ async def process_payment(bot, chat_id):
             if not payfields_frame:
                 await bot.send_message(chat_id, "⚠️ No PayFields iframe, checking main page...")
                 await page.screenshot(path="no_iframe.png", full_page=True)
-                raise Exception("PayFields iframe not found after 30 seconds")
+                raise Exception("PayFields iframe not found after 60 seconds")
 
             # 6. املأ الكارت جوه الـ iframe
-            await bot.send_message(chat_id, "💳 Filling card...")
+            await bot.send_message(chat_id, "💳 Filling card in iframe...")
             
             try:
                 card_number_input = payfields_frame.locator('#number').first
-                await card_number_input.wait_for(state='visible', timeout=10000)
+                await card_number_input.wait_for(state='visible', timeout=15000)
                 await card_number_input.click()
                 await page.keyboard.type(CARD_NUMBER, delay=50)
                 await page.wait_for_timeout(500)
@@ -178,7 +200,7 @@ async def process_payment(bot, chat_id):
                 await page.screenshot(path="card_error.png", full_page=True)
                 raise
 
-            await page.wait_for_timeout(2000)
+            await page.wait_for_timeout(3000)
 
             # 7. الضغط على Submit
             await bot.send_message(chat_id, "🚀 Clicking Submit...")
@@ -259,7 +281,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 async def gd_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(
-        "🚀 Starting GiveDirect test with proxy...\n⏱️ This will take about 60 seconds.",
+        "🚀 Starting GiveDirect test with residential proxy...\n⏱️ This will take about 60 seconds.",
         parse_mode='HTML'
     )
     await process_payment(context.bot, update.effective_chat.id)
@@ -273,7 +295,7 @@ def main():
     app.add_handler(CommandHandler("start", start))
     app.add_handler(CommandHandler("gd", gd_command))
     app.add_error_handler(error_handler)
-    print("🚀 Bot is running with proxy...")
+    print("🚀 Bot is running with residential proxy...")
     app.run_polling(drop_pending_updates=True)
 
 if __name__ == "__main__":
