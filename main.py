@@ -51,6 +51,7 @@ async def process_payment(bot, chat_id):
             )
             page = await context.new_page()
 
+            # 1. فتح الصفحة وحل Cloudflare
             await bot.send_message(chat_id, "🌐 Opening donation page...")
             async with ClickSolver(framework=FrameworkType.PATCHRIGHT, page=page) as solver:
                 await page.goto(DONATE_URL, wait_until="domcontentloaded", timeout=60000)
@@ -67,67 +68,193 @@ async def process_payment(bot, chat_id):
             await bot.send_message(chat_id, "⏳ Waiting for page to settle...")
             await page.wait_for_timeout(5000)
 
+            # 2. ملء الفورم الأول (قبل أي حاجة)
             await bot.send_message(chat_id, "📝 Filling form...")
-            await page.locator('input[name="amount"]').first.fill("5.00")
-            await page.locator('input[name="firstname"]').first.fill(CUSTOMER["first_name"])
-            await page.locator('input[name="lastname"]').first.fill(CUSTOMER["last_name"])
-            await page.locator('input[name="email"]').first.fill(CUSTOMER["email"])
-            await page.locator('input[name="add1"]').first.fill(CUSTOMER["address"])
-            await page.locator('input[name="city"]').first.fill(CUSTOMER["city"])
-            await page.locator('input[name="zip"]').first.fill(CUSTOMER["zip"])
-            await page.locator('input[name="phone"]').first.fill(CUSTOMER["phone"])
+            
+            # الاسم الأول
+            try:
+                await page.locator('input[name="firstname"]').first.fill(CUSTOMER["first_name"], timeout=5000)
+                await bot.send_message(chat_id, "✅ First name filled")
+            except Exception as e:
+                await bot.send_message(chat_id, f"⚠️ First name: {e}")
+            
+            # الاسم الأخير
+            try:
+                await page.locator('input[name="lastname"]').first.fill(CUSTOMER["last_name"], timeout=5000)
+                await bot.send_message(chat_id, "✅ Last name filled")
+            except Exception as e:
+                await bot.send_message(chat_id, f"⚠️ Last name: {e}")
+            
+            # الإيميل
+            try:
+                await page.locator('input[name="email"]').first.fill(CUSTOMER["email"], timeout=5000)
+                await bot.send_message(chat_id, "✅ Email filled")
+            except Exception as e:
+                await bot.send_message(chat_id, f"⚠️ Email: {e}")
+            
+            # العنوان
+            try:
+                await page.locator('input[name="add1"]').first.fill(CUSTOMER["address"], timeout=5000)
+                await bot.send_message(chat_id, "✅ Address filled")
+            except Exception as e:
+                await bot.send_message(chat_id, f"⚠️ Address: {e}")
+            
+            # المدينة
+            try:
+                await page.locator('input[name="city"]').first.fill(CUSTOMER["city"], timeout=5000)
+                await bot.send_message(chat_id, "✅ City filled")
+            except Exception as e:
+                await bot.send_message(chat_id, f"⚠️ City: {e}")
+            
+            # الرمز البريدي
+            try:
+                await page.locator('input[name="zip"]').first.fill(CUSTOMER["zip"], timeout=5000)
+                await bot.send_message(chat_id, "✅ Zip filled")
+            except Exception as e:
+                await bot.send_message(chat_id, f"⚠️ Zip: {e}")
+            
+            # التليفون
+            try:
+                await page.locator('input[name="phone"]').first.fill(CUSTOMER["phone"], timeout=5000)
+                await bot.send_message(chat_id, "✅ Phone filled")
+            except Exception as e:
+                await bot.send_message(chat_id, f"⚠️ Phone: {e}")
+            
+            # الدولة
+            try:
+                await page.locator('select[name="country"]').first.select_option("USA", timeout=5000)
+                await bot.send_message(chat_id, "✅ Country selected")
+            except:
+                pass
+            
+            # الولاية
+            try:
+                await page.locator('select[name="state"]').first.select_option("CA", timeout=5000)
+                await bot.send_message(chat_id, "✅ State selected")
+            except:
+                pass
 
-            await bot.send_message(chat_id, "💳 Waiting for PayFields iframe...")
+            await bot.send_message(chat_id, "✅ Form filled completely")
+
+            # 3. اختيار "Credit Card" بعد ملء الفورم
+            await bot.send_message(chat_id, "💳 Selecting Credit Card...")
+            credit_card_selected = False
+            
+            credit_card_selectors = [
+                'text="Credit Card"',
+                'label:has-text("Credit Card")',
+                'input[value*="card" i]',
+                'div:has-text("Credit Card")',
+            ]
+            
+            for selector in credit_card_selectors:
+                try:
+                    element = page.locator(selector).first
+                    if await element.count() > 0:
+                        await element.click(timeout=5000)
+                        credit_card_selected = True
+                        await bot.send_message(chat_id, f"✅ Credit Card selected via: {selector}")
+                        break
+                except:
+                    continue
+            
+            if not credit_card_selected:
+                await bot.send_message(chat_id, "⚠️ Could not select Credit Card, continuing...")
+            
+            # 4. استنى شوية عشان PayFields يتحمل
+            await bot.send_message(chat_id, "⏳ Waiting for PayFields to load...")
+            await page.wait_for_timeout(5000)
+
+            # 5. دور على الـ iframe بتاع PayFields
+            await bot.send_message(chat_id, "🔍 Looking for PayFields iframe...")
             payfields_frame = None
-            for _ in range(30):
+            for i in range(30):
                 for frame in page.frames:
                     if "payrix" in frame.url.lower() or "payfields" in frame.url.lower():
                         payfields_frame = frame
                         break
                 if payfields_frame:
+                    await bot.send_message(chat_id, f"✅ PayFields iframe found after {i+1}s")
                     break
                 await page.wait_for_timeout(1000)
             
-            if payfields_frame:
-                await bot.send_message(chat_id, "✅ PayFields iframe found!")
-                await payfields_frame.locator('#number').first.click()
-                await page.keyboard.type(CARD_NUMBER, delay=50)
-                await payfields_frame.locator('#expiration').first.click()
-                await page.keyboard.type(CARD_EXPIRY.replace("/", ""), delay=50)
-                await payfields_frame.locator('#cvv').first.click()
-                await page.keyboard.type(CARD_CVV, delay=50)
-            else:
-                await bot.send_message(chat_id, "⚠️ PayFields iframe not found, trying main page...")
-                await page.locator('#number').first.click()
-                await page.keyboard.type(CARD_NUMBER, delay=50)
-                await page.locator('#expiration').first.click()
-                await page.keyboard.type(CARD_EXPIRY.replace("/", ""), delay=50)
-                await page.locator('#cvv').first.click()
-                await page.keyboard.type(CARD_CVV, delay=50)
+            if not payfields_frame:
+                await bot.send_message(chat_id, "⚠️ No PayFields iframe, checking main page...")
+                await page.screenshot(path="no_iframe.png", full_page=True)
+                raise Exception("PayFields iframe not found after 30 seconds")
 
-            await bot.send_message(chat_id, "✅ Card filled")
+            # 6. املأ الكارت جوه الـ iframe
+            await bot.send_message(chat_id, "💳 Filling card...")
+            
+            try:
+                # رقم الكارت
+                card_number_input = payfields_frame.locator('#number').first
+                await card_number_input.wait_for(state='visible', timeout=10000)
+                await card_number_input.click()
+                await page.keyboard.type(CARD_NUMBER, delay=50)
+                await page.wait_for_timeout(500)
+                await bot.send_message(chat_id, "✅ Card number filled")
+                
+                # تاريخ الانتهاء
+                expiry_input = payfields_frame.locator('#expiration').first
+                await expiry_input.click()
+                await page.keyboard.type(CARD_EXPIRY.replace("/", ""), delay=50)
+                await page.wait_for_timeout(500)
+                await bot.send_message(chat_id, "✅ Expiry filled")
+                
+                # CVV
+                cvv_input = payfields_frame.locator('#cvv').first
+                await cvv_input.click()
+                await page.keyboard.type(CARD_CVV, delay=50)
+                await page.wait_for_timeout(500)
+                await bot.send_message(chat_id, "✅ CVV filled")
+                
+            except Exception as e:
+                await bot.send_message(chat_id, f"❌ Error filling card: {e}")
+                await page.screenshot(path="card_error.png", full_page=True)
+                raise
+
+            await bot.send_message(chat_id, "✅ Card filled successfully")
             await page.wait_for_timeout(2000)
 
-            await bot.send_message(chat_id, "🚀 Clicking Donate...")
-            await page.locator('button:has-text("Donate"), input[type="submit"], button[type="submit"]').first.click()
+            # 7. الضغط على Submit
+            await bot.send_message(chat_id, "🚀 Clicking Submit...")
+            submit_btn = page.locator('button:has-text("Submit"), input[type="submit"], button[type="submit"]').first
+            if await submit_btn.count() > 0:
+                await submit_btn.click()
+                await bot.send_message(chat_id, "✅ Submit clicked")
+            else:
+                await bot.send_message(chat_id, "❌ Submit button not found!")
 
+            # 8. انتظار الرد
             await bot.send_message(chat_id, "⏳ Waiting for response...")
             await page.wait_for_timeout(15000)
 
+            # 9. قراءة الرد
             page_text = await page.inner_text("body")
+            
             if "Insufficient funds" in page_text:
                 result = "❌ DECLINED - INSUFFICIENT FUNDS"
             elif "Declined" in page_text:
                 result = "❌ DECLINED"
             elif "Approved" in page_text or "Thank you" in page_text:
                 result = "✅ APPROVED"
+            elif "Connection Issue" in page_text:
+                result = "⚠️ CONNECTION ISSUE - Payment processor not responding"
             else:
                 result = "⚠️ UNKNOWN"
 
+            # 10. اسكرين شوت
             screenshot_path = f"result_{int(time.time())}.png"
             await page.screenshot(path=screenshot_path, full_page=True)
 
-            await bot.send_message(chat_id, f"📊 <b>Result:</b> {result}\n\n📄 <b>Response:</b>\n<code>{page_text[:1500]}</code>", parse_mode='HTML')
+            # 11. بعت النتيجة
+            await bot.send_message(
+                chat_id,
+                f"📊 <b>Result:</b> {result}\n\n"
+                f"📄 <b>Response:</b>\n<code>{page_text[:1500]}</code>",
+                parse_mode='HTML'
+            )
             with open(screenshot_path, 'rb') as photo:
                 await bot.send_photo(chat_id=chat_id, photo=photo, caption="📸 Screenshot")
             os.remove(screenshot_path)
@@ -135,6 +262,7 @@ async def process_payment(bot, chat_id):
         except Exception as e:
             error_msg = str(e)
             print(f"❌ Error: {error_msg}")
+            
             screenshot_path = None
             if page:
                 try:
@@ -142,9 +270,15 @@ async def process_payment(bot, chat_id):
                     await page.screenshot(path=screenshot_path, full_page=True)
                 except:
                     pass
+            
             await send_error_to_admin(bot, error_msg, screenshot_path)
+            
             try:
-                await bot.send_message(chat_id, f"❌ <b>Operation Failed</b>\n\n<code>{error_msg[:500]}</code>", parse_mode='HTML')
+                await bot.send_message(
+                    chat_id,
+                    f"❌ <b>Operation Failed</b>\n\n<code>{error_msg[:500]}</code>",
+                    parse_mode='HTML'
+                )
             except:
                 pass
         finally:
@@ -152,10 +286,19 @@ async def process_payment(bot, chat_id):
                 await browser.close()
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    await update.message.reply_text(f"👋 Welcome!\n\n🚀 Use /gd to run a test payment on GiveDirect.\n💰 Amount: $5.00\n💳 Card: {CARD_NUMBER[:6]}****", parse_mode='HTML')
+    await update.message.reply_text(
+        f"👋 Welcome!\n\n"
+        f"🚀 Use /gd to run a test payment on GiveDirect.\n"
+        f"💰 Amount: $5.00\n"
+        f"💳 Card: {CARD_NUMBER[:6]}****",
+        parse_mode='HTML'
+    )
 
 async def gd_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    await update.message.reply_text("🚀 Starting GiveDirect test...\n⏱️ This will take about 60 seconds.", parse_mode='HTML')
+    await update.message.reply_text(
+        "🚀 Starting GiveDirect test...\n⏱️ This will take about 60 seconds.",
+        parse_mode='HTML'
+    )
     await process_payment(context.bot, update.effective_chat.id)
 
 async def error_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
