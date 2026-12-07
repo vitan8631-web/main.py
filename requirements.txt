@@ -1,4 +1,2 @@
-patchright
-playwright
-playwright-captcha
-python-telegram-bot
+curl_cffi
+urllib3
